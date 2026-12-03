@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>LINUX SB 扩展工具箱设置</title>
     <link rel="stylesheet" href="options.css">
+    <link rel="stylesheet" href="points-auto.css">
   </head>
   <body>
     <main class="options">
@@ -28,6 +29,16 @@
         <div id="message" class="message" aria-live="polite"></div>
       </form>
 
+    <section class="points-auto-panel" aria-label="积分自动更新">
+      <details id="pointsAutoSettings"><summary><strong id="pointsAutoLabel">正在读取自动更新…</strong><span id="pointsAutoLast">上次后台更新：尚未执行</span><span id="pointsAutoNext"></span><span class="auto-settings-label">设置 ⌄</span></summary>
+        <form id="pointsAutoForm"><div class="auto-fields">
+          <label>更新频率<select id="pointsAutoMode"><option value="daily">每天固定时间</option><option value="hourly">每小时</option><option value="six-hours">每 6 小时</option><option value="off">关闭，仅手动更新</option></select></label>
+          <label id="pointsAutoTimeField">每日时间（北京时间）<input id="pointsAutoTime" type="time" value="09:00" required></label>
+          <label>同步账号<select id="pointsAutoAccount"><option value="">最近同步账号（首次自动识别）</option></select></label>
+        </div><div class="auto-buttons"><button id="pointsAutoSave" type="submit">保存自动更新</button><button id="pointsAutoRun" type="button">立即更新</button><span id="pointsAutoMessage" class="auto-message" role="status"></span></div>
+        <p class="auto-help">默认每天 09:00 静默同步积分，无需打开论坛页面。浏览器需运行且论坛保持登录；关闭或休眠错过的任务会在恢复后补一次。“立即更新”使用已保存的同步账号。</p></form>
+      </details><p id="pointsAutoError" class="auto-error-text" role="alert" hidden></p>
+    </section>
       <section class="settings-card" aria-labelledby="marketHeading">
         <h2 id="marketHeading">称号市场价格提醒</h2>
         <p class="market-help">按称号名称和最高单价监控在售交易。命中后显示桌面通知，点击通知打开市场，由你确认购买。检查在后台进行，无需保持市场页面打开。</p>
@@ -59,5 +70,7 @@
     </main>
     <script src="lib/state.js"></script>
     <script src="options.js"></script>
+    <script src="lib/points-auto.js"></script>
+    <script src="lib/points-auto-ui.js"></script>
   </body>
 </html>

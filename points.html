@@ -6,6 +6,7 @@
   <title>积分统计 · LINUX SB 扩展工具箱</title>
   <link rel="stylesheet" href="points.css">
   <link rel="stylesheet" href="points-chart.css">
+  <link rel="stylesheet" href="points-auto.css">
 </head>
 <body>
   <header class="app-header"><div class="header-inner">
@@ -19,6 +20,16 @@
     </section>
     <p id="message" class="message" role="status" hidden></p>
     <button id="reloadExtension" class="secondary reload-extension" type="button" hidden>重新加载扩展</button>
+    <section class="points-auto-panel" aria-label="积分自动更新">
+      <details id="pointsAutoSettings"><summary><strong id="pointsAutoLabel">正在读取自动更新…</strong><span id="pointsAutoLast">上次后台更新：尚未执行</span><span id="pointsAutoNext"></span><span class="auto-settings-label">设置 ⌄</span></summary>
+        <form id="pointsAutoForm"><div class="auto-fields">
+          <label>更新频率<select id="pointsAutoMode"><option value="daily">每天固定时间</option><option value="hourly">每小时</option><option value="six-hours">每 6 小时</option><option value="off">关闭，仅手动更新</option></select></label>
+          <label id="pointsAutoTimeField">每日时间（北京时间）<input id="pointsAutoTime" type="time" value="09:00" required></label>
+          <label>同步账号<select id="pointsAutoAccount"><option value="">最近同步账号（首次自动识别）</option></select></label>
+        </div><div class="auto-buttons"><button id="pointsAutoSave" type="submit">保存自动更新</button><button id="pointsAutoRun" type="button">立即更新</button><span id="pointsAutoMessage" class="auto-message" role="status"></span></div>
+        <p class="auto-help">默认每天 09:00 静默同步积分，无需打开论坛页面。浏览器需运行且论坛保持登录；关闭或休眠错过的任务会在恢复后补一次。“立即更新”使用已保存的同步账号。</p></form>
+      </details><p id="pointsAutoError" class="auto-error-text" role="alert" hidden></p>
+    </section>
     <section class="range-toolbar" aria-label="统计时间范围">
       <div id="presets" class="preset-buttons"><button data-days="7">近 7 天</button><button data-days="30" aria-pressed="true">近 30 天</button><button data-days="90">近 90 天</button><button data-days="all">全部</button></div>
       <form id="dateForm" class="date-range"><label><span class="sr-only">开始日期</span><input id="startDate" type="date" required></label><span>至</span><label><span class="sr-only">结束日期</span><input id="endDate" type="date" required></label><button type="submit">应用</button></form>
@@ -64,6 +75,6 @@
     </section>
     <footer class="data-footer"><div><span class="coverage-dot" id="coverageDot"></span><span id="coverage">尚未同步全部积分流水</span><p id="dataNote">统计基于论坛可访问的积分流水，不代表已被站点删除的历史。</p></div><a id="sourceLink" href="https://linux.sb/" target="_blank" rel="noopener">查看站点原始流水 ↗</a></footer>
   </main>
-  <script src="lib/state.js"></script><script src="lib/parser.js"></script><script src="lib/history.js"></script><script src="lib/points.js"></script><script src="lib/points-sync.js"></script><script src="lib/market.js"></script><script src="lib/points-chart.js"></script><script src="lib/points-insights.js"></script><script src="points.js"></script>
+  <script src="lib/state.js"></script><script src="lib/parser.js"></script><script src="lib/history.js"></script><script src="lib/points.js"></script><script src="lib/points-sync.js"></script><script src="lib/market.js"></script><script src="lib/points-chart.js"></script><script src="lib/points-insights.js"></script><script src="points.js"></script><script src="lib/points-auto.js"></script><script src="lib/points-auto-ui.js"></script>
 </body>
 </html>

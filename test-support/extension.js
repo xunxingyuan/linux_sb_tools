@@ -4,6 +4,7 @@ const vm = require('node:vm');
 const crypto = require('node:crypto');
 const { JSDOM } = require('jsdom');
 const market = require('../lib/market');
+const auto = require('../lib/points-auto');
 const manifestVersion = require('../manifest.json').version;
 const root = path.resolve(__dirname, '..');
 const source = file => fs.readFileSync(path.join(root, file), 'utf8');
@@ -15,7 +16,7 @@ function extension(initial = {}) {
   const listeners = [];
   const workers = [];
   const local = {
-    async get(key) { return { [key]: clone(data[key]) }; },
+    async get(key) { return Object.fromEntries((Array.isArray(key) ? key : [key]).map(name => [name, clone(data[name])])); },
     async set(values) {
       const changes = {};
       for (const [key, value] of Object.entries(values)) {
@@ -44,6 +45,11 @@ function extension(initial = {}) {
       storage: { local, onChanged: { addListener(fn) { listeners.push(fn); } } },
       runtime: {
         sendMessage: async message => {
+          if (['POINTS_AUTO_GET', 'POINTS_AUTO_SAVE'].includes(message.type)) {
+            let config = auto.normalize(data[auto.CONFIG_KEY]);
+            if (message.type === 'POINTS_AUTO_SAVE') { config = auto.patch(config, message.patch); await local.set({ [auto.CONFIG_KEY]: config }); }
+            return { ok: true, result: { config, runtime: { phase: 'idle', lastSuccessAt: '', nextRunAt: auto.nextAt(config), ...data[auto.RUNTIME_KEY] }, accountIds: [], effectiveAccountId: '' } };
+          }
           if (message.type === 'MARKET_GET') return { ok: true, result: {
             config: market.normalizeConfig(data[market.CONFIG_KEY]),
             runtime: { accountId: '', lastCheckedAt: '', lastError: '', matches: [], ...clone(data[market.RUNTIME_KEY]) }

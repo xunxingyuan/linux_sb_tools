@@ -9,7 +9,7 @@
     let accountId = '';
     for (const rule of rules) {
       for (let page = 1; page <= 10; page += 1) {
-        const response = await fetch(market.searchUrl(rule.title, page), { credentials: 'include', cache: 'no-store' });
+        const response = await fetch(market.searchUrl(rule.title, page), { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(20000) });
         if (!response.ok) throw new Error(`市场页面读取失败（${response.status}）`);
         const doc = new DOMParser().parseFromString(market.inertHtml(await response.text()), 'text/html');
         const currentAccount = stats.findUserId(doc);

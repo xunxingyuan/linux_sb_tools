@@ -1,1 +1,1 @@
-importScripts('lib/state.js', 'lib/forge.js', 'lib/store-worker.js', 'lib/market.js', 'lib/market-worker.js', 'lib/update.js', 'lib/update-worker.js');
+importScripts('lib/state.js', 'lib/forge.js', 'lib/store-worker.js', 'lib/offscreen-worker.js', 'lib/market.js', 'lib/market-worker.js', 'lib/update.js', 'lib/update-worker.js', 'lib/points-auto.js', 'lib/points-auto-worker.js');

@@ -20,14 +20,18 @@ const test = base.extend({
     const extensionDir = fs.mkdtempSync(path.join(os.tmpdir(), 'card-extension-'));
     fs.cpSync(root, extensionDir, { recursive: true, filter: source => {
       const top = path.relative(root, source).split(path.sep)[0];
-      return !['.git', 'node_modules', 'browser-tests', 'tests', 'test-results', 'docs', 'output', '.playwright-mcp'].includes(top) && !source.endsWith('.zip');
+      return !['.git', 'node_modules', 'browser-tests', 'tests', 'test-results', 'docs', 'output', '.playwright-mcp', 'dist'].includes(top) && !source.endsWith('.zip');
     } });
     const marketHtml = `<div class="bar-right"><a href="/user/1">我的账号</a></div>
       <form class="gacha-market-filters"></form><div class="gacha-market-grid">
       <article class="gacha-market-card"><span class="gacha-title-name">欧皇</span><form class="gacha-market-buy" data-gacha-market-price="250" onsubmit="return false"><input name="listing_id" value="cheap"><input name="quantity" max="1"></form></article>
       <article class="gacha-market-card"><span class="gacha-title-name">欧皇</span><form class="gacha-market-buy" data-gacha-market-price="300"><input name="listing_id" value="expensive"><input name="quantity" max="1"></form></article>
       </div>`;
-    fs.writeFileSync(path.join(extensionDir, 'market-test-fetch.js'), `window.fetch = async () => ({ ok: true, text: async () => ${JSON.stringify(marketHtml)} });`);
+    fs.writeFileSync(path.join(extensionDir, 'market-test-fetch.js'), `window.fetch = async (url) => {
+      if (String(url).includes('/gacha_market')) return { ok: true, text: async () => ${JSON.stringify(marketHtml)} };
+      const response = await chrome.runtime.sendMessage({ type: 'TEST_POINTS_PAGE', url: String(url) });
+      return { ok: response.ok, status: response.status, text: async () => response.html };
+    };`);
     const offscreenPath = path.join(extensionDir, 'market-offscreen.html');
     fs.writeFileSync(offscreenPath, fs.readFileSync(offscreenPath, 'utf8').replace('<script src="market-offscreen.js"></script>', '<script src="market-test-fetch.js"></script><script src="market-offscreen.js"></script>'));
     fs.writeFileSync(path.join(extensionDir, 'update-test-fetch.js'), `const originalFetch = globalThis.fetch; globalThis.fetch = async (url, options) => {
@@ -37,8 +41,23 @@ const test = base.extend({
       }
       return originalFetch(url, options);
     };`);
+    fs.writeFileSync(path.join(extensionDir, 'points-test-fetch.js'), `chrome.runtime.onMessage.addListener((message, sender, respond) => {
+      if (message.type !== 'TEST_POINTS_PAGE') return undefined;
+      (async () => {
+        const data = await chrome.storage.local.get(['linuxSbTestPointsAccount', 'linuxSbTestPointsFail', 'linuxSbTestPointsVisits']);
+        const visits = data.linuxSbTestPointsVisits || []; visits.push(message.url); await chrome.storage.local.set({ linuxSbTestPointsVisits: visits });
+        if (data.linuxSbTestPointsFail) return { ok: false, status: 503, html: 'Offline points' };
+        const account = data.linuxSbTestPointsAccount || '1';
+        const url = new URL(message.url);
+        if (url.pathname === '/gacha') return { ok: true, status: 200, html: ${JSON.stringify(gacha())}.replace('/user/1', '/user/' + account) };
+        const page = Number(url.searchParams.get('p') || 1);
+        const header = '<div class="bar-right"><a href="/user/' + account + '">我的账号</a></div>';
+        const detail = '<div class="points-rewards-detail" data-id="auto-' + page + '"><span class="points-rewards-reason">每日签到</span><span class="points-rewards-change-value">+20</span><time class="points-rewards-time" datetime="${pointsApi.dayKey(new Date())} 09:00:00"></time></div>';
+        return { ok: true, status: 200, html: header + '<main>' + detail + '<a href="/user/' + account + '?tab=points_rewards&p=2">2</a></main>' };
+      })().then(respond); return true;
+    });`);
     const backgroundPath = path.join(extensionDir, 'background.js');
-    fs.writeFileSync(backgroundPath, `importScripts('update-test-fetch.js');\n${fs.readFileSync(backgroundPath, 'utf8')}`);
+    fs.writeFileSync(backgroundPath, `importScripts('update-test-fetch.js', 'points-test-fetch.js');\n${fs.readFileSync(backgroundPath, 'utf8')}`);
     const context = await chromium.launchPersistentContext(profileDir, {
       executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
       headless: true, args: [`--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`, '--host-resolver-rules=MAP * ~NOTFOUND'],
@@ -89,6 +108,7 @@ const test = base.extend({
     });
     const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
     const id = new URL(worker.url()).host;
+    await expect.poll(() => worker.evaluate(async () => Boolean((await chrome.storage.local.get('linuxSbPointsAutoConfig')).linuxSbPointsAutoConfig))).toBe(true);
     const page = await context.newPage();
     try {
       await use({ context, page, worker, id, submits, inventory: () => inventory, failForge: () => { rejectForge = true; }, errors });
@@ -463,5 +483,46 @@ test('points page syncs all pages for old title-only data; incremental refresh, 
   await expect(app.page.locator('#account option[value="2"]')).toHaveCount(1);
   await app.page.locator('#account').selectOption('1');
   await expect(app.page.locator('#ledgerRows tr')).toHaveCount(2);
+  expect(app.errors).toEqual([]);
+});
+
+test('automatic points sync persists frequency, runs without forum tabs and keeps cached data on login errors', async ({ app }) => {
+  await app.worker.evaluate(async key => {
+    const api = globalThis.LinuxSbState, root = api.normalize(); root.activeUserId = '1';
+    root.accounts['1'] = { ...api.emptyAccount(), current: { ...api.emptyAccount().current, points: 100 }, updatedAt: '2026-12-01T00:00:00Z' };
+    await chrome.storage.local.set({ [key]: root });
+  }, titleStateKey);
+  await app.page.goto(`chrome-extension://${app.id}/points.html?account=1`);
+  await expect(app.page.locator('#pointsAutoLabel')).toHaveText('每天 09:00 自动更新');
+  await app.page.locator('#pointsAutoSettings summary').click();
+  await app.page.locator('#pointsAutoMode').selectOption('hourly');
+  await app.page.locator('#pointsAutoSave').click();
+  await expect(app.page.locator('#pointsAutoMessage')).toContainText('已保存');
+  await expect(app.page.locator('#pointsAutoLabel')).toHaveText('每小时自动更新');
+  const beforeTabs = app.context.pages().length;
+  await app.worker.evaluate(async () => {
+    const data = await chrome.storage.local.get('linuxSbPointsAutoRuntime');
+    data.linuxSbPointsAutoRuntime.nextRunAt = Date.now(); await chrome.storage.local.set(data);
+    await chrome.alarms.create('linux-sb-points-auto-sync', { when: Date.now() + 200 });
+  });
+  await expect(app.page.locator('#pointsAutoLast')).not.toContainText('尚未执行');
+  await expect(app.page.locator('#income')).toHaveText('40');
+  await expect(app.page.locator('#balance')).toHaveText('903');
+  expect(app.context.pages().length).toBe(beforeTabs);
+  const scheduled = await app.worker.evaluate(() => chrome.alarms.get('linux-sb-points-auto-sync'));
+  expect(scheduled.scheduledTime).toBeGreaterThan(Date.now());
+  await app.page.screenshot({ path: path.join(root, 'docs/screenshots/points-auto-sync.png'), fullPage: true });
+  const options = await app.context.newPage(); await options.goto(`chrome-extension://${app.id}/options.html`);
+  await options.locator('#pointsAutoSettings summary').click();
+  await expect(options.locator('#pointsAutoMode')).toHaveValue('hourly');
+  await options.locator('#pointsAutoMode').selectOption('off'); await options.locator('#pointsAutoSave').click();
+  await expect(options.locator('#pointsAutoLabel')).toHaveText('自动更新已关闭');
+  await expect(app.page.locator('#pointsAutoLabel')).toHaveText('自动更新已关闭');
+  expect(await app.worker.evaluate(() => chrome.alarms.get('linux-sb-points-auto-sync'))).toBeUndefined();
+  // Manual background refresh remains available while the scheduled refresh is disabled.
+  await app.worker.evaluate(() => chrome.storage.local.set({ linuxSbTestPointsAccount: '2' }));
+  await options.locator('#pointsAutoRun').click();
+  await expect(options.locator('#pointsAutoError')).toContainText('与自动更新账号 1 不同');
+  await expect(app.page.locator('#income')).toHaveText('40');
   expect(app.errors).toEqual([]);
 });

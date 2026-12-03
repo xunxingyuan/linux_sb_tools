@@ -1,0 +1,21 @@
+.points-auto-panel { margin: 0 0 16px; padding: 11px 14px; background: #fff; border: 1px solid #e5ebf4; border-radius: 10px; }
+.points-auto-panel summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 15px; cursor: pointer; color: #94a2b9; font-size: 10px; list-style: none; }
+.points-auto-panel summary::-webkit-details-marker { display: none; }
+.points-auto-panel summary strong { font-size: 11px; color: #6484bd; font-weight: 600; }
+.points-auto-panel summary strong.auto-error { color: #b08345; }
+.auto-settings-label { margin-left: auto; color: #748eb8; white-space: nowrap; }
+.points-auto-panel details[open] summary { padding-bottom: 12px; border-bottom: 1px solid #edf1f7; margin-bottom: 14px; }
+.auto-fields { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px; }
+.auto-fields label { display: grid; gap: 6px; color: #7f90aa; font-size: 11px; min-width: 0; }
+.auto-fields select, .auto-fields input { box-sizing: border-box; padding: 7px 9px; height: 34px; max-width: 100%; border: 1px solid #dde5f1; border-radius: 7px; background: #fff; color: #667994; font: inherit; font-size: 11px; }
+.auto-fields [hidden] { display: none; }
+.auto-buttons { display: flex; gap: 9px; margin-top: 14px; align-items: center; flex-wrap: wrap; }
+.auto-buttons button { padding: 7px 12px; border: 1px solid #dce5f3; border-radius: 7px; background: #f8faff; color: #6483bb; font: inherit; font-size: 11px; cursor: pointer; }
+.auto-buttons button:disabled { opacity: .5; cursor: default; }
+.auto-message { font-size: 11px; color: #8397b9; }
+.auto-help { color: #9aa8bb; font-size: 10px; line-height: 1.7; margin: 12px 0 0; }
+.auto-error-text { color: #b18347; font-size: 11px; margin: 8px 0 0; line-height: 1.6; }
+.auto-error-text[hidden] { display: none; }
+.options .points-auto-panel { margin: 24px 0 0; background: #f9fbff; }
+.options .points-auto-panel summary { font-size: 11px; }
+@media(max-width:650px) { .points-auto-panel summary { gap: 7px 10px; } .auto-fields { gap: 10px; } .auto-fields label { flex: 1 1 140px; } .auto-fields input, .auto-fields select { width: 100%; } }

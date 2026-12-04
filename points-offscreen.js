@@ -7,10 +7,9 @@
     active = { requestId, controller };
     let userId = expectedUserId || '';
     const fetchPage = async url => {
-      const response = await fetch(url, { credentials: 'include', cache: 'no-store', headers: { Accept: 'text/html' },
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]) });
-      if (!response.ok) throw new Error(`积分页面请求失败（${response.status}）`);
-      const doc = new DOMParser().parseFromString(globalThis.LinuxSbMarket.inertHtml(await response.text()), 'text/html');
+      const html = await globalThis.LinuxSbPointsSync.fetchText(url, { signal: controller.signal,
+        onRetry: retry => chrome.runtime.sendMessage({ type: 'POINTS_AUTO_PROGRESS', requestId, userId, retry }).catch(() => {}) });
+      const doc = new DOMParser().parseFromString(globalThis.LinuxSbMarket.inertHtml(html), 'text/html');
       const current = stats.findUserId(doc);
       if (!current) throw new Error('登录已失效，请先登录 linux.sb；原有积分数据已保留');
       if (userId && current !== userId) throw new Error(`登录账号为 ${current}，与自动更新账号 ${userId} 不同；请切换登录或调整同步账号`);
@@ -38,7 +37,8 @@
     }
     if (message.type !== 'POINTS_SCAN') return undefined;
     scan(message).then(result => respond({ ok: true, result }), error => respond({ ok: false,
-      error: error.name === 'AbortError' ? '积分同步已取消或超时，原有记录保留' : error.message }));
+      error: error.name === 'AbortError' ? '积分同步已取消或超时，原有记录保留' : error.message,
+      retryable: error.retryable === true, retryAfterMs: error.retryAfterMs || 0 }));
     return true;
   });
 })();

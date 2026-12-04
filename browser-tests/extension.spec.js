@@ -46,7 +46,12 @@ const test = base.extend({
       (async () => {
         const data = await chrome.storage.local.get(['linuxSbTestPointsAccount', 'linuxSbTestPointsFail', 'linuxSbTestPointsVisits']);
         const visits = data.linuxSbTestPointsVisits || []; visits.push(message.url); await chrome.storage.local.set({ linuxSbTestPointsVisits: visits });
-        if (data.linuxSbTestPointsFail) return { ok: false, status: 503, html: 'Offline points' };
+        const failure = data.linuxSbTestPointsFail;
+        if (failure === true) return { ok: false, status: 503, html: 'Offline points' };
+        if (failure?.remaining > 0 && message.url.includes(failure.match)) {
+          await chrome.storage.local.set({ linuxSbTestPointsFail: { ...failure, remaining: failure.remaining - 1 } });
+          return { ok: false, status: failure.status || 520, html: 'Transient origin failure' };
+        }
         const account = data.linuxSbTestPointsAccount || '1';
         const url = new URL(message.url);
         if (url.pathname === '/gacha') return { ok: true, status: 200, html: ${JSON.stringify(gacha())}.replace('/user/1', '/user/' + account) };
@@ -471,7 +476,7 @@ test('points page syncs all pages for old title-only data; incremental refresh, 
   await app.worker.evaluate(async key => { const data = await chrome.storage.local.get(key); data[key].accounts['1'].sync.pointsRows.complete = false; await chrome.storage.local.set(data); }, titleStateKey);
   await expect(app.page.locator('#coverage')).toContainText('历史尚未完整');
   await app.page.locator('#syncPoints').click();
-  await expect(app.page.locator('#message')).toContainText('503');
+  await expect(app.page.locator('#message')).toContainText('503', { timeout: 12000 });
   await expect(app.page.locator('#ledgerRows tr')).toHaveCount(2);
   await app.context.route('https://linux.sb/gacha', route => route.fulfill({ contentType: 'text/html', body: gacha('2', 222) }));
   await app.context.route('https://linux.sb/user/2?tab=points_rewards*', route => route.fulfill({ contentType: 'text/html', body: `${accountBar('2')}<main><p>暂无记录</p></main>` }));
@@ -524,5 +529,47 @@ test('automatic points sync persists frequency, runs without forum tabs and keep
   await options.locator('#pointsAutoRun').click();
   await expect(options.locator('#pointsAutoError')).toContainText('与自动更新账号 1 不同');
   await expect(app.page.locator('#income')).toHaveText('40');
+  expect(app.errors).toEqual([]);
+});
+
+test('automatic points sync recovers from 520 and schedules a bounded retry without saving partial data', async ({ app }) => {
+  await app.page.goto(`chrome-extension://${app.id}/points.html`);
+  await app.page.locator('#pointsAutoSettings summary').click();
+  await app.page.locator('#pointsAutoMode').selectOption('hourly');
+  await app.page.locator('#pointsAutoSave').click();
+  await expect(app.page.locator('#pointsAutoLabel')).toHaveText('每小时自动更新');
+  await app.worker.evaluate(() => chrome.storage.local.set({ linuxSbTestPointsFail: { remaining: 1, match: 'p=2' } }));
+  await app.page.locator('#pointsAutoRun').click();
+  await expect(app.page.locator('#pointsAutoLabel')).toContainText('正在重试积分流水第 2 页');
+  await expect(app.page.locator('#pointsAutoMessage')).toHaveText('积分流水已更新');
+  await expect(app.page.locator('#income')).toHaveText('40');
+  const before = await app.worker.evaluate(async key => (await chrome.storage.local.get(key))[key].accounts['1'].pointsRows, titleStateKey);
+  await app.worker.evaluate(async key => {
+    const data = await chrome.storage.local.get(key);
+    data[key].accounts['1'].sync.pointsRows.complete = false;
+    await chrome.storage.local.set({ ...data, linuxSbTestPointsFail: { remaining: 3, match: 'p=2' } });
+  }, titleStateKey);
+  await app.page.locator('#pointsAutoRun').click();
+  await expect(app.page.locator('#pointsAutoError')).toContainText('HTTP 520', { timeout: 12000 });
+  await expect(app.page.locator('#pointsAutoError')).toContainText('积分流水第 2 页');
+  await expect(app.page.locator('#pointsAutoNext')).toContainText('失败后补试');
+  const after = await app.worker.evaluate(async key => (await chrome.storage.local.get(key))[key].accounts['1'].pointsRows, titleStateKey);
+  expect(after).toEqual(before);
+  const runtime = await app.worker.evaluate(async () => (await chrome.storage.local.get('linuxSbPointsAutoRuntime')).linuxSbPointsAutoRuntime);
+  expect(runtime.retryCount).toBe(1);
+  expect(runtime.nextRunAt - Date.now()).toBeGreaterThan(4 * 60000);
+  // Simulate the later alarm firing after the origin recovers.
+  await app.worker.evaluate(async () => {
+    const data = await chrome.storage.local.get('linuxSbPointsAutoRuntime');
+    data.linuxSbPointsAutoRuntime.nextRunAt = Date.now();
+    await chrome.storage.local.set(data);
+    await chrome.alarms.create('linux-sb-points-auto-sync', { when: Date.now() + 200 });
+  });
+  await expect.poll(() => app.worker.evaluate(async previous => {
+    const data = (await chrome.storage.local.get('linuxSbPointsAutoRuntime')).linuxSbPointsAutoRuntime;
+    return data.lastSuccessAt !== previous && data.phase === 'idle' && !data.lastError && !data.retryAt;
+  }, runtime.lastSuccessAt)).toBe(true);
+  await expect(app.page.locator('#pointsAutoError')).toBeHidden();
+  await expect(app.page.locator('#pointsAutoNext')).not.toContainText('失败后补试');
   expect(app.errors).toEqual([]);
 });

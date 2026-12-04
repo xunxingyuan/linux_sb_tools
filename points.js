@@ -180,9 +180,9 @@
     const expectedAccount = followLogin ? '' : accountId;
     message('正在确认登录账号…');
     const fetchDoc = async url => {
-      const response = await fetch(url, { credentials: 'include', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]) });
-      if (!response.ok) throw new Error(`积分页面请求失败（${response.status}）`);
-      const doc = new DOMParser().parseFromString(globalThis.LinuxSbMarket.inertHtml(await response.text()), 'text/html');
+      const html = await globalThis.LinuxSbPointsSync.fetchText(url, { signal,
+        onRetry: retry => message(`${retry.label}暂时无法读取，${retry.waitMs / 1000} 秒后重试（第 ${retry.attempt}/${retry.maxAttempts} 次）…`) });
+      const doc = new DOMParser().parseFromString(globalThis.LinuxSbMarket.inertHtml(html), 'text/html');
       const userId = parser.findUserId(doc);
       if (!userId) throw new Error('无法确认登录账号，请先在 linux.sb 登录');
       const expected = syncUserId || expectedAccount;

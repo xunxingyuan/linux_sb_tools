@@ -63,6 +63,56 @@ test('failure and wrong account preserve all cached history and expose an error 
   result = await wrong.request('POINTS_AUTO_RUN'); assert.match(result.runtime.lastError, /账号不匹配/);
   assert.equal((await wrong.store('GET', { userId: '2' })).pointsRows.length, 0);
   assert.equal((await wrong.store('GET')).userId, '1');
+  assert.equal(result.runtime.retryAt, 0, 'account errors must not trigger a delayed retry');
+});
+
+test('transient background failures persist bounded delayed retries and resume the regular schedule after recovery', async () => {
+  let failing = true;
+  const app = autoExtension(seed(), { scan: async message => failing
+    ? { ok: false, error: '积分流水第 2 页请求失败（HTTP 520）', retryable: true }
+    : app.success(message.expectedUserId) });
+  let result = await app.request('POINTS_AUTO_RUN');
+  assert.equal(result.runtime.retryCount, 1);
+  assert.equal(result.runtime.retryAt, Date.parse('2026-12-03T08:05:00+08:00'));
+  assert.equal(app.alarms.get(auto.ALARM).scheduledTime, result.runtime.retryAt);
+  assert.equal((await app.store('GET', { userId: '1' })).pointsRows.length, 1);
+  // Simulate a worker restart: retry budget and due time must survive in storage.
+  const restored = autoExtension(app.data, { scan: async () => ({ ok: false, error: '520', retryable: true }) });
+  result = await restored.request('POINTS_AUTO_GET');
+  assert.equal(result.runtime.retryCount, 1);
+  restored.setNow(result.runtime.retryAt); await restored.fire();
+  result = await restored.request('POINTS_AUTO_GET');
+  assert.equal(result.runtime.retryCount, 2);
+  assert.equal(result.runtime.retryAt, Date.parse('2026-12-03T08:20:00+08:00'));
+  restored.setNow(result.runtime.retryAt); await restored.fire();
+  result = await restored.request('POINTS_AUTO_GET');
+  assert.equal(result.runtime.retryAt, 0);
+  assert.equal(result.runtime.nextRunAt, Date.parse('2026-12-03T09:00:00+08:00'));
+  failing = false; app.setNow('2026-12-03T08:05:00+08:00'); await app.fire();
+  result = await app.request('POINTS_AUTO_GET');
+  assert.equal(result.runtime.lastError, ''); assert.equal(result.runtime.retryCount, 0);
+  assert.equal(result.runtime.nextRunAt, Date.parse('2026-12-03T09:00:00+08:00'));
+});
+
+test('disabling auto updates clears a pending retry; manual-only failures do not schedule alarms', async () => {
+  const app = autoExtension(seed(), { scan: async () => ({ ok: false, error: '520', retryable: true }) });
+  await app.request('POINTS_AUTO_RUN');
+  let result = await app.request('POINTS_AUTO_SAVE', { mode: 'off' });
+  assert.equal(result.runtime.retryAt, 0); assert.equal(result.runtime.retryCount, 0);
+  assert.equal(app.alarms.has(auto.ALARM), false);
+  result = await app.request('POINTS_AUTO_RUN');
+  assert.equal(result.runtime.nextRunAt, 0); assert.equal(app.alarms.has(auto.ALARM), false);
+});
+
+test('an earlier regular run takes priority over backoff; server cooldown delays are respected', () => {
+  const now = Date.parse('2026-12-03T08:59:00+08:00');
+  const earlier = auto.afterFailure(auto.normalize(), {}, { retryable: true }, now);
+  assert.equal(earlier.nextRunAt, Date.parse('2026-12-03T09:00:00+08:00'));
+  assert.equal(earlier.retryAt, 0);
+  const cooldown = auto.afterFailure(auto.normalize(), {}, { retryable: true, retryAfterMs: 600000 }, now);
+  assert.equal(cooldown.nextRunAt, now + 600000);
+  assert.equal(cooldown.retryCount, 1);
+  assert.equal(auto.afterFailure(auto.normalize(), { retryCount: 2 }, { retryable: true, retryAfterMs: 600000 }, now).nextRunAt, now + 600000);
 });
 
 test('saving disabled while a scan runs cancels it and prevents late writes', async () => {
